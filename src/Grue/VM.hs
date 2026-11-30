@@ -10,6 +10,7 @@ module Grue.VM
   ( VM (..)
   , Frame (..)
   , PendingInput (..)
+  , UndoState (..)
   , boot
   , bootWithSeed
 
@@ -123,6 +124,16 @@ data UpperWindow = UpperWindow
   }
   deriving (Eq, Show)
 
+-- | A machine state recorded by @save_undo@: memory, the call stack,
+-- and the address of the instruction's store byte, where a later
+-- @restore_undo@ resumes.
+data UndoState = UndoState
+  { undoMemory :: Memory
+  , undoFrames :: NonEmpty Frame
+  , undoPC :: Int
+  }
+  deriving (Eq, Show)
+
 -- | The complete machine state.
 data VM = VM
   { vmMemory :: Memory
@@ -158,6 +169,8 @@ data VM = VM
   -- so far.  While any is active, output goes there instead of the
   -- screen.
   , vmPending :: Maybe PendingInput
+  , vmUndo :: Maybe UndoState
+  -- ^ The state saved by the most recent @save_undo@, if any.
   }
   deriving (Eq, Show)
 
@@ -189,6 +202,7 @@ bootWithSeed seed story =
     , vmBeeps = 0
     , vmTables = []
     , vmPending = Nothing
+    , vmUndo = Nothing
     }
   where
     loaded = fromStory story
@@ -208,7 +222,7 @@ bootWithSeed seed story =
 -- styles, and colours, pictures, sound and timed input are likewise not
 -- provided.  From version 5 the screen and font are also measured in
 -- units, one unit per character cell, and the Flags 2 requests for
--- pictures, undo, the mouse, sound and menus are refused.
+-- pictures, the mouse, sound and menus are refused.
 stampCapabilities :: Memory -> Memory
 stampCapabilities mem =
   version5
@@ -221,7 +235,7 @@ stampCapabilities mem =
   where
     version5
       | peekByte mem 0x00 >= 5 =
-          pokeWord 0x10 (peekWord mem 0x10 .&. complement 0x1b8)
+          pokeWord 0x10 (peekWord mem 0x10 .&. complement 0x1a8)
             . pokeWord 0x22 80 -- screen width in units
             . pokeWord 0x24 25 -- screen height in units
             . pokeByte 0x26 1 -- font width in units

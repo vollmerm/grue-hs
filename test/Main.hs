@@ -989,6 +989,23 @@ interpTests =
         let setFont n = [0xbe, 0x04, 0x7f, n, 0x00, 0xe6, 0xbf, 0x00]
         runProgVersion 5 (concat [setFont 4, setFont 3, setFont 0, [0xba]])
           @?= ("104", Halted)
+    , testCase "restore_undo without a saved state stores 0" $
+        runProgVersion 5 [0xbe, 0x0a, 0xff, 0x10, 0xe6, 0xbf, 0x10, 0xba]
+          @?= ("0", Halted)
+    , testCase "restore_undo rewinds memory and resumes save_undo with 2" $ do
+        -- Set G0 to 5 and save; print the save result and G0, then
+        -- (on the first pass only) set G0 to 9 and undo.
+        let prog =
+              concat
+                [ [0x0d, 0x10, 0x05] -- store G0 5
+                , [0xbe, 0x09, 0xff, 0x11] -- save_undo -> G1
+                , [0xe6, 0xbf, 0x11, 0xe6, 0xbf, 0x10] -- print_num G1; print_num G0
+                , [0x41, 0x11, 0x02, 0xc9] -- je G1 2 ?quit
+                , [0x0d, 0x10, 0x09] -- store G0 9
+                , [0xbe, 0x0a, 0xff, 0x12] -- restore_undo -> G2
+                , [0xba]
+                ]
+        runProgVersion 5 prog @?= ("1525", Halted)
     , testCase "version 5 save stores 0 or 1 at the save site" $ do
         let prog = [0xb5, 0x10, 0xe6, 0xbf, 0x10, 0xba]
             saveRequest = case run (bootProgVersion 5 [(64, prog)]) of
@@ -1042,7 +1059,7 @@ interpTests =
         (peekByte mem 0x26, peekByte mem 0x27) @?= (1, 1)
     , testCase "version 5 boot refuses the unsupported Flags 2 requests" $ do
         let vm = boot (storyBytes (mkStoryVersion 5 [(0x10, 0xffff)] []))
-        peekWord (vmMemory vm) 0x10 @?= 0xfe47
+        peekWord (vmMemory vm) 0x10 @?= 0xfe57
     , testCase "upper window text overlays and stays out of output" $ do
         -- Split off two rows, print "hi" up top, "hi" below, then
         -- reselect the upper window (cursor back to the top left) and

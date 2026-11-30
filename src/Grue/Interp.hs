@@ -402,6 +402,15 @@ exec storeAt (Instruction op operands st br text) = case op of
   Piracy -> branch0 (pure True)
   Quit -> pure (Just Halted)
   Restart -> continue $ modify restart
+  SaveUndo -> continue $ do
+    modify (\vm -> vm {vmUndo = UndoState (vmMemory vm) (vmFrames vm) <$> storeAt})
+    storeTo st 1
+  RestoreUndo -> continue $ do
+    undo <- gets vmUndo
+    case undo of
+      Nothing -> storeTo st 0
+      Just (UndoState mem frames pc) -> modify $ \vm ->
+        resumeAfterSave vm vm {vmMemory = mem, vmFrames = frames, vmPC = pc}
   Save
     | Just b <- br -> do
         vm <- get
