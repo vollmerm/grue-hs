@@ -12,8 +12,8 @@ module CursesUI (play) where
 
 import Control.Exception (finally)
 import Control.Monad (replicateM_, void, when, zipWithM_)
+import Data.Bits (testBit)
 import Data.ByteString qualified as BS
-import Data.Foldable (toList)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -221,7 +221,7 @@ render vm buf input = do
 drawTop :: VM -> Int -> IO Int
 drawTop vm cols = do
   when (hasStatusLine vm) (drawStatus cols (statusLine vm))
-  drawLines statusRows (map (T.take (cols - 1)) (toList (upperLines (vmUpper vm))))
+  zipWithM_ (drawSpans (cols - 1)) [statusRows ..] (upperSpans (vmUpper vm))
   pure (topRow vm)
   where
     statusRows = if hasStatusLine vm then 1 else 0
@@ -244,12 +244,36 @@ drawLines top =
     (\r line -> Curses.mvWAddStr Curses.stdScr r 0 (T.unpack line))
     [top ..]
 
--- | Run a drawing action with reverse video switched on.
-inReverse :: IO () -> IO ()
-inReverse draw = do
-  Curses.wAttrSet Curses.stdScr (Curses.setReverse Curses.attr0 True, Curses.Pair 0)
+-- | Draw a row of styled text runs from the left edge, cut off at a
+-- width.
+drawSpans :: Int -> Int -> [(Int, Text)] -> IO ()
+drawSpans width row spans = do
+  Curses.wMove Curses.stdScr row 0
+  mapM_ draw (clip width spans)
+  where
+    draw (style, t) = inStyle style (Curses.wAddStr Curses.stdScr (T.unpack t))
+    clip room ((style, t) : rest)
+      | room > 0 = (style, T.take room t) : clip (room - T.length t) rest
+    clip _ _ = []
+
+-- | Run a drawing action in a Z-machine text style: reverse video,
+-- bold, and italic (shown underlined).  Fixed pitch needs nothing,
+-- since every character on a terminal already has the same width.
+inStyle :: Int -> IO () -> IO ()
+inStyle style draw = do
+  Curses.wAttrSet Curses.stdScr (attr, Curses.Pair 0)
   draw
   Curses.wAttrSet Curses.stdScr (Curses.attr0, Curses.Pair 0)
+  where
+    attr =
+      foldr
+        (\(bit, set) a -> set a (testBit style bit))
+        Curses.attr0
+        [(0, Curses.setReverse), (1, Curses.setBold), (2, Curses.setUnderline)]
+
+-- | Run a drawing action with reverse video switched on.
+inReverse :: IO () -> IO ()
+inReverse = inStyle 1
 
 -- | The last @n@ elements of a list.
 lastN :: Int -> [a] -> [a]

@@ -36,6 +36,9 @@ module Grue.VM
 
     -- * The upper window and screen state
   , UpperWindow (..)
+  , Cell (..)
+  , upperLines
+  , upperSpans
   , splitUpper
   , selectWindow
   , writeUpper
@@ -59,6 +62,7 @@ module Grue.VM
 
 import Data.Bits (clearBit, complement, setBit, shiftR, testBit, xor, (.&.), (.|.))
 import Data.ByteString (ByteString)
+import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NE
 import Data.Sequence (Seq)
@@ -118,11 +122,33 @@ data UpperWindow = UpperWindow
   -- ^ How many screen rows the window occupies.
   , upperCursor :: (Int, Int)
   -- ^ Where the next character lands: row and column, zero-based.
-  , upperLines :: Seq Text
+  , upperRows :: Seq (Seq Cell)
   -- ^ The window's rows, exactly 'upperHeight' of them, stored
-  -- unpadded: columns beyond a line's end are blank.
+  -- unpadded: columns beyond a row's end are blank.
   }
   deriving (Eq, Show)
+
+-- | One character position in the upper window, with the text style
+-- it was printed in (see 'vmTextStyle').
+data Cell = Cell
+  { cellChar :: !Char
+  , cellStyle :: !Int
+  }
+  deriving (Eq, Show)
+
+-- | The plain text of each upper-window row.
+upperLines :: UpperWindow -> Seq Text
+upperLines = fmap (T.pack . map cellChar . toList) . upperRows
+
+-- | Each upper-window row as runs of text sharing a style, paired with
+-- that style, left to right.
+upperSpans :: UpperWindow -> [[(Int, Text)]]
+upperSpans = map spans . toList . upperRows
+  where
+    spans =
+      map (\run -> (cellStyle (NE.head run), T.pack (map cellChar (toList run))))
+        . NE.groupBy (\a b -> cellStyle a == cellStyle b)
+        . toList
 
 -- | A machine state recorded by @save_undo@: memory, the call stack,
 -- and the address of the instruction's store byte, where a later
@@ -344,14 +370,14 @@ takeTranscript vm =
 splitUpper :: Int -> VM -> VM
 splitUpper n vm
   | zVersion (vmHeader vm) <= 3 =
-      vm {vmUpper = UpperWindow n (0, 0) (Seq.replicate n T.empty)}
+      vm {vmUpper = UpperWindow n (0, 0) (Seq.replicate n Seq.empty)}
   | otherwise =
-      vm {vmUpper = UpperWindow n cursor (fit n (upperLines old))}
+      vm {vmUpper = UpperWindow n cursor (fit n (upperRows old))}
   where
     old = vmUpper vm
     (row, col) = upperCursor old
     cursor = if row < n then (row, col) else (0, 0)
-    fit h ls = Seq.take h (ls <> Seq.replicate h T.empty)
+    fit h ls = Seq.take h (ls <> Seq.replicate h Seq.empty)
 
 -- | Select the window that receives output.  Whenever the upper
 -- window is selected, its cursor moves to the top left.
@@ -360,13 +386,14 @@ selectWindow 1 vm =
   vm {vmWindow = 1, vmUpper = (vmUpper vm) {upperCursor = (0, 0)}}
 selectWindow _ vm = vm {vmWindow = 0}
 
--- | Print text into the upper window at its cursor.  Characters
--- overlay whatever is already on the row; a new-line moves to the
--- start of the next row.  The window never scrolls, so anything
--- printed below the bottom row is discarded.
+-- | Print text into the upper window at its cursor, in the current
+-- text style.  Characters overlay whatever is already on the row; a
+-- new-line moves to the start of the next row.  The window never
+-- scrolls, so anything printed below the bottom row is discarded.
 writeUpper :: Text -> VM -> VM
 writeUpper t vm = vm {vmUpper = go (vmUpper vm) t}
   where
+    style = vmTextStyle vm
     go w s =
       let (chunk, rest) = T.break (== '\n') s
        in case T.uncons rest of
@@ -377,13 +404,14 @@ writeUpper t vm = vm {vmUpper = go (vmUpper vm) t}
       | T.null chunk || row >= height = w
       | otherwise =
           w
-            { upperLines = Seq.adjust' place row ls
+            { upperRows = Seq.adjust' place row ls
             , upperCursor = (row, col + T.length chunk)
             }
       where
+        cells = Seq.fromList [Cell c style | c <- T.unpack chunk]
         place line =
-          let padded = line <> T.replicate (col - T.length line) (T.singleton ' ')
-           in T.take col padded <> chunk <> T.drop (col + T.length chunk) padded
+          let padded = line <> Seq.replicate (max 0 (col - Seq.length line)) (Cell ' ' 0)
+           in Seq.take col padded <> cells <> Seq.drop (col + Seq.length cells) padded
 
 -- | Move the upper window's cursor.  Rows and columns are given
 -- one-based, as the @set_cursor@ opcode supplies them.
@@ -411,7 +439,7 @@ eraseWindow w vm = case w of
   where
     blankUpper v =
       let h = upperHeight (vmUpper v)
-       in v {vmUpper = UpperWindow h (0, 0) (Seq.replicate h T.empty)}
+       in v {vmUpper = UpperWindow h (0, 0) (Seq.replicate h Seq.empty)}
 
 -- | Erase from the upper window's cursor to the end of its current row.
 -- Stored rows are unpadded, so truncating to the cursor column blanks
@@ -419,7 +447,7 @@ eraseWindow w vm = case w of
 eraseLine :: VM -> VM
 eraseLine vm
   | row < upperHeight w =
-      vm {vmUpper = w {upperLines = Seq.adjust' (T.take col) row (upperLines w)}}
+      vm {vmUpper = w {upperRows = Seq.adjust' (Seq.take col) row (upperRows w)}}
   | otherwise = vm
   where
     w = vmUpper vm

@@ -1012,6 +1012,19 @@ interpTests =
             (out, stop, vm) = runProgVM prog
         (out, stop) @?= ("hi", Halted)
         toList (upperLines (vmUpper vm)) @?= ["Xi", ""]
+    , testCase "the upper window remembers each character's text style" $ do
+        let prog =
+              concat
+                [ [0xea, 0x7f, 1] -- split_window 1
+                , [0xeb, 0x7f, 1] -- set_window 1
+                , [0xf1, 0x7f, 1] -- set_text_style reverse
+                , [0xb2, 0xb5, 0xc5] -- print "hi"
+                , [0xf1, 0x7f, 0] -- set_text_style roman
+                , [0xb2, 0x93, 0xa5] -- print "X"
+                , [0xba]
+                ]
+            (_, _, vm) = runProgVMVersion 4 prog
+        upperSpans (vmUpper vm) @?= [[(1, "hi"), (0, "X")]]
     , testCase "the upper window never scrolls" $ do
         -- In a one-row window, "a" lands on the row and the text
         -- after the new-line falls off the bottom.
