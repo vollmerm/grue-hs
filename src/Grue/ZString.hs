@@ -131,8 +131,14 @@ zsciiTextInStory mem hdr code =
 zsciiToChar :: Word16 -> Maybe Char
 zsciiToChar = zsciiToCharWith defaultUnicode
 
+-- | Convert a ZSCII output code to a character, using the story's own
+-- Unicode translation table when it supplies one.
 zsciiToCharInStory :: Memory -> Header -> Word16 -> Maybe Char
-zsciiToCharInStory mem hdr = zsciiToCharWith (unicodeTable mem hdr)
+zsciiToCharInStory mem hdr code
+  | usesPcGraphics hdr
+  , Just arrow <- lookup code pcArrows =
+      Just arrow
+  | otherwise = zsciiToCharWith (unicodeTable mem hdr) code
 
 zsciiToCharWith :: [Char] -> Word16 -> Maybe Char
 zsciiToCharWith extras code = case fromIntegral code :: Int of
@@ -148,6 +154,8 @@ zsciiToCharWith extras code = case fromIntegral code :: Int of
 charToZscii :: Char -> Maybe Word16
 charToZscii = charToZsciiWith defaultUnicode
 
+-- | Convert a character to its ZSCII code, using the story's own
+-- Unicode translation table when it supplies one.
 charToZsciiInStory :: Memory -> Header -> Char -> Maybe Word16
 charToZsciiInStory mem hdr = charToZsciiWith (unicodeTable mem hdr)
 
@@ -226,9 +234,34 @@ alphabetRows mem hdr
           A1 -> 26
           A2 -> 52
 
+-- | Whether the story is a release of Beyond Zork.  On an MS-DOS
+-- interpreter (interpreter number 6) that does not offer the
+-- graphical font 3, Beyond Zork draws its map, borders and menus with
+-- IBM PC graphics codes instead (Standard section 16), which this
+-- interpreter shows as the equivalent Unicode box-drawing characters
+-- and arrows.
+usesPcGraphics :: Header -> Bool
+usesPcGraphics hdr =
+  zVersion hdr == 5
+    && (release hdr, serial hdr)
+      `elem` [(47, "870915"), (49, "870917"), (51, "870923"), (57, "871221")]
+
+-- | The IBM PC arrow glyphs at codes 24 to 27, which Beyond Zork prints
+-- when naming the cursor keys.
+pcArrows :: [(Word16, Char)]
+pcArrows = zip [24 ..] "↑↓→←"
+
+-- | The IBM PC line-drawing glyphs at codes 179 to 218.
+pcLineDrawing :: [Char]
+pcLineDrawing = "│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌"
+
+-- | The characters for ZSCII codes 155 onward: the story's own
+-- translation table if it has one, otherwise the default table, with
+-- the IBM PC line-drawing glyphs in place for Beyond Zork.
 unicodeTable :: Memory -> Header -> [Char]
 unicodeTable mem hdr
   | zVersion hdr < 5 = defaultUnicode
+  | usesPcGraphics hdr = take 24 defaultUnicode ++ pcLineDrawing ++ drop 64 defaultUnicode
   | tableAddr == 0 = defaultUnicode
   | otherwise =
       [ chr (fromIntegral (peekWord mem (tableAddr + 1 + 2 * i)))

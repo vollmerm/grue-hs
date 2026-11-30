@@ -26,6 +26,11 @@ import Grue.Memory
 data Header = Header
   { zVersion :: !Int
   -- ^ Z-machine version number, 1 to 8.
+  , release :: !Int
+  -- ^ Release number of the story.
+  , serial :: !String
+  -- ^ Serial code of the story, conventionally its compilation date
+  -- as six digits (YYMMDD).
   , highMemBase :: !Int
   -- ^ Byte address of the base of high memory.
   , initialPC :: !Int
@@ -59,6 +64,8 @@ readHeader :: Memory -> Header
 readHeader mem =
   Header
     { zVersion = version
+    , release = word 0x02
+    , serial = [toEnum (fromIntegral (peekByte mem a)) | a <- [0x12 .. 0x17]]
     , highMemBase = word 0x04
     , initialPC = word 0x06
     , dictionaryAddr = word 0x08

@@ -152,21 +152,23 @@ mkStoryVersion version fields payload = foldr (uncurry pokeWord) versioned field
 -- values in every field read by 'readHeader'.
 syntheticStory :: Memory
 syntheticStory =
-  mkStory
-    [ (0x04, 0x4224) -- high memory base
-    , (0x06, 0x4321) -- initial program counter
-    , (0x08, 0x1234) -- dictionary
-    , (0x0a, 0x0876) -- object table
-    , (0x0c, 0x0102) -- globals
-    , (0x0e, 0x0442) -- static memory base
-    , (0x18, 0x0040) -- abbreviations
-    , (0x2e, 0x0456) -- terminating characters
-    , (0x34, 0x0789) -- alphabet table
-    , (0x36, 0x09ab) -- header extension table
-    , (0x1a, 40) -- file length, stored divided by 2 in version 3
-    , (0x1c, 0xbeef) -- checksum
-    ]
-    (replicate 16 3)
+  placeBytes 0x12 (zsciiBytes "871221")
+    . mkStory
+      [ (0x02, 0x0039) -- release
+      , (0x04, 0x4224) -- high memory base
+      , (0x06, 0x4321) -- initial program counter
+      , (0x08, 0x1234) -- dictionary
+      , (0x0a, 0x0876) -- object table
+      , (0x0c, 0x0102) -- globals
+      , (0x0e, 0x0442) -- static memory base
+      , (0x18, 0x0040) -- abbreviations
+      , (0x2e, 0x0456) -- terminating characters
+      , (0x34, 0x0789) -- alphabet table
+      , (0x36, 0x09ab) -- header extension table
+      , (0x1a, 40) -- file length, stored divided by 2 in version 3
+      , (0x1c, 0xbeef) -- checksum
+      ]
+    $ replicate 16 3
 
 -- | Split a 16-bit word into big-endian bytes.
 wordBytes :: Word16 -> [Word8]
@@ -189,6 +191,8 @@ headerTests =
     [ testCase "reads fields of a synthetic story" $ do
         let hdr = readHeader syntheticStory
         zVersion hdr @?= 3
+        release hdr @?= 57
+        serial hdr @?= "871221"
         highMemBase hdr @?= 0x4224
         initialPC hdr @?= 0x4321
         dictionaryAddr hdr @?= 0x1234
@@ -285,6 +289,12 @@ zstringTests =
             hdr = readHeader mem
         zsciiToCharInStory mem hdr 155 @?= Just '\x03A9'
         charToZsciiInStory mem hdr '\x03A9' @?= Just 155
+    , testCase "Beyond Zork's IBM PC graphics codes become box-drawing characters" $ do
+        let beyondZork = placeBytes 0x12 (zsciiBytes "871221") (mkStoryVersion 5 [(0x02, 57)] [])
+            otherStory = mkStoryVersion 5 [(0x02, 1)] []
+            chars mem = map (zsciiToCharInStory mem (readHeader mem)) [24, 179, 196, 218, 219]
+        chars beyondZork @?= map Just "↑│─┌£"
+        chars otherStory @?= [Nothing, Just 'Ú', Just 'Â', Just 'Ð', Just '£']
     , testCase "encodeWord matches the standard's worked example" $ do
         let v4Header = (readHeader syntheticStory) {zVersion = 4}
         encodeWord v4Header "i" @?= [0x38a5, 0x14a5, 0x94a5]
