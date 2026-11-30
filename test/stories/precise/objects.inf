@@ -4,7 +4,7 @@
 ! opcodes (get_parent / get_child / get_sibling, jin, test / set /
 ! clear_attr, insert_obj / remove_obj, and print_obj for the short
 ! names).  Object 0 is never printed as a name, so the output stays
-! well-defined.  fizmo-console serves as the oracle.
+! well-defined.
 Attribute lit;
 
 Object desk "desk";

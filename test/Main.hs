@@ -21,7 +21,6 @@ import Grue.Object qualified as Obj
 import Grue.VM
 import Grue.ZString
 import System.Directory (doesFileExist, listDirectory)
-import System.Environment (lookupEnv)
 import System.FilePath (dropExtension, takeExtension, (</>))
 import Test.Tasty
 import Test.Tasty.HUnit
@@ -31,11 +30,10 @@ main :: IO ()
 main = do
   stories <- loadStories
   precise <- loadPrecise
-  czechV5 <- loadCzechV5
-  defaultMain (tests stories precise czechV5)
+  defaultMain (tests stories precise)
 
-tests :: [Story] -> [Precise] -> Maybe FilePath -> TestTree
-tests stories precise czechV5 =
+tests :: [Story] -> [Precise] -> TestTree
+tests stories precise =
   testGroup
     "grue-hs"
     [ memoryTests
@@ -45,17 +43,16 @@ tests stories precise czechV5 =
     , objectTests
     , instructionTests
     , interpTests
-    , conformanceTests czechV5
+    , conformanceTests
     , preciseTests precise
     , storyTests stories
     ]
 
--- | A story file used for integration tests, with facts the tests
--- check against it.  One small, freely distributable story is bundled
--- with the repository; commercial story files are looked up in an
--- external collection (see 'storyRoot') and skipped when absent.
+-- | A bundled story file used for integration tests, with facts the
+-- tests check against it.
 data StorySpec = StorySpec
-  { specLocation :: StoryLocation
+  { specPath :: FilePath
+  -- ^ Location of the story, relative to the repository.
   , specVersion :: Int
   -- ^ The Z-machine version the story file should report.
   , specKnownObjects :: [T.Text]
@@ -70,70 +67,19 @@ data StorySpec = StorySpec
   -- ^ Sanity floor for the object count.
   }
 
--- | Bundled stories live at a path relative to the repository;
--- external ones are relative to the story collection.
-data StoryLocation = Bundled FilePath | External FilePath
-
 storySpecs :: [StorySpec]
 storySpecs =
   [ StorySpec
-      { specLocation = Bundled "test/stories/cloak.z3"
+      { specPath = "test/stories/cloak.z3"
       , specVersion = 3
       , specKnownObjects = ["Foyer of the Opera House", "small brass hook"]
       , specIntro = ["Cloak of Darkness", "Foyer of the Opera House"]
       , specMinWords = 100
       , specMinObjects = 10
       }
-  , StorySpec
-      { specLocation = External "zorks/zork1.z3"
-      , specVersion = 3
-      , specKnownObjects = ["West of House", "brass lantern"]
-      , specIntro = ["ZORK I", "West of House", "mailbox"]
-      , specMinWords = 100
-      , specMinObjects = 50
-      }
-  , StorySpec
-      { specLocation = External "zorks/minizork.z3"
-      , specVersion = 3
-      , specKnownObjects = ["West of House"]
-      , specIntro = ["West of House", "mailbox"]
-      , specMinWords = 100
-      , specMinObjects = 50
-      }
-  , StorySpec
-      { specLocation = External "advent/advent.z3"
-      , specVersion = 3
-      , specKnownObjects = []
-      , specIntro = []
-      , specMinWords = 100
-      , specMinObjects = 50
-      }
-  , -- Version 4 games open with a "press any key" (read_char), so the
-    -- save/restore roundtrip (which drives a command prompt) is skipped
-    -- by leaving the intro empty.
-    StorySpec
-      { specLocation = External "infocom/amfv.z4"
-      , specVersion = 4
-      , specKnownObjects = []
-      , specIntro = []
-      , specMinWords = 100
-      , specMinObjects = 50
-      }
-  , StorySpec
-      { specLocation = External "infocom/trinity.z4"
-      , specVersion = 4
-      , specKnownObjects = []
-      , specIntro = []
-      , specMinWords = 100
-      , specMinObjects = 50
-      }
   ]
 
--- | Where the external story collection lives, if configured.
-storyRoot :: IO (Maybe FilePath)
-storyRoot = lookupEnv "GRUE_STORY_DIR"
-
--- | A story that was found and loaded.
+-- | A story that was loaded.
 data Story = Story
   { storyPath :: FilePath
   , storySpec :: StorySpec
@@ -141,31 +87,9 @@ data Story = Story
   }
 
 loadStories :: IO [Story]
-loadStories = do
-  root <- storyRoot
-  let resolve loc = case loc of
-        Bundled path -> Just path
-        External path -> (</> path) <$> root
-      load spec = case resolve (specLocation spec) of
-        Nothing -> pure []
-        Just path -> do
-          exists <- doesFileExist path
-          if exists
-            then do
-              bytes <- BS.readFile path
-              pure [Story path spec (fromStory bytes)]
-            else pure []
-  concat <$> mapM load storySpecs
-
-loadCzechV5 :: IO (Maybe FilePath)
-loadCzechV5 = do
-  root <- storyRoot
-  case root of
-    Nothing -> pure Nothing
-    Just dir -> do
-      let path = dir </> "testers/czech/czech.z5"
-      exists <- doesFileExist path
-      pure (if exists then Just path else Nothing)
+loadStories = mapM load storySpecs
+  where
+    load spec = Story (specPath spec) spec . fromStory <$> BS.readFile (specPath spec)
 
 -- | A little memory image with recognizable contents: byte @i@ holds
 -- value @i@ for the first 256 bytes.
@@ -1329,18 +1253,16 @@ interpTests =
         drawnWith 1 @?= drawnWith 2
     ]
 
--- | The bundled czech conformance suite covers versions 3 and 4; when a
--- version 5 build is present in the external story collection, it is
--- checked too. czech needs no input: it prints its results and quits.
-conformanceTests :: Maybe FilePath -> TestTree
-conformanceTests czechV5 =
+-- | The bundled czech conformance suite, at versions 3, 4, and 5.
+-- czech needs no input: it prints its results and quits.
+conformanceTests :: TestTree
+conformanceTests =
   testGroup
     "czech conformance"
-    ( [ czechCase "test/stories/czech.z3" 3 349
-      , czechCase "test/stories/czech.z4" 4 367
-      ]
-        ++ maybe [] (\path -> [czechCase path 5 406]) czechV5
-    )
+    [ czechCase "test/stories/czech.z3" 3 349
+    , czechCase "test/stories/czech.z4" 4 367
+    , czechCase "test/stories/czech.z5" 5 406
+    ]
   where
     czechCase :: FilePath -> Int -> Int -> TestTree
     czechCase path version passed = testCase path $ do
@@ -1355,8 +1277,8 @@ conformanceTests czechV5 =
 
 -- | A precise input\/output fixture: a purpose-built story compiled
 -- from Inform 6 source (see @tools\/build-tests.sh@), the scripted
--- input to feed it, and the exact output it must print (frozen from a
--- reference interpreter by @tools\/gen-expected.sh@).
+-- input to feed it, and the exact output it must print (frozen by
+-- @tools\/gen-expected.sh@).
 data Precise = Precise
   { preciseName :: FilePath
   -- ^ The story's file name, used as the test label.
@@ -1439,7 +1361,7 @@ preciseTests fixtures =
         playScript (boot (preciseStory fx)) (preciseInput fx)
           @?= preciseExpected fx
 
--- | Checks against real story files found on this machine.
+-- | Checks against the bundled story files.
 storyTests :: [Story] -> TestTree
 storyTests stories =
   testGroup "story files" (map storyTest stories)

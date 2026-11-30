@@ -4,8 +4,7 @@
 ! compiler cannot fold them: grue's own opcodes do the work.  Signed
 ! 16-bit results, division truncating toward zero, modulo taking the
 ! sign of the dividend, and the overflow wrap are all fixed by the
-! Z-machine standard, so the output is exact and fizmo-console serves
-! as the oracle.
+! Z-machine standard, so the output is exact.
 [ Main a b;
   a = 2;                  print "sum=", a+a, "^";
   a = 3; b = 10;          print "neg=", a-b, "^";
