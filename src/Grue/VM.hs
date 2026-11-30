@@ -55,7 +55,7 @@ module Grue.VM
   , nextRandom
   ) where
 
-import Data.Bits (clearBit, setBit, shiftR, testBit, xor, (.|.))
+import Data.Bits (clearBit, complement, setBit, shiftR, testBit, xor, (.&.), (.|.))
 import Data.ByteString (ByteString)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NE
@@ -201,14 +201,27 @@ bootWithSeed seed story =
 -- a fixed-space font (bit 4): the frontends print the upper window in a
 -- fixed-pitch font but do not render the bold, italic or reverse text
 -- styles, and colours, pictures, sound and timed input are likewise not
--- provided.
+-- provided.  From version 5 the screen and font are also measured in
+-- units, one unit per character cell, and the Flags 2 requests for
+-- pictures, undo, the mouse, sound and menus are refused.
 stampCapabilities :: Memory -> Memory
-stampCapabilities =
-  pokeByte 0x01 0x10
+stampCapabilities mem =
+  version5
+    . pokeByte 0x01 0x10
     . pokeByte 0x1e 6 -- interpreter number: IBM PC
     . pokeByte 0x1f 0x41 -- interpreter version: 'A'
     . pokeByte 0x20 25 -- screen height in lines
     . pokeByte 0x21 80 -- screen width in characters
+    $ mem
+  where
+    version5
+      | peekByte mem 0x00 >= 5 =
+          pokeWord 0x10 (peekWord mem 0x10 .&. complement 0x1b8)
+            . pokeWord 0x22 80 -- screen width in units
+            . pokeWord 0x24 25 -- screen height in units
+            . pokeByte 0x26 1 -- font width in units
+            . pokeByte 0x27 1 -- font height in units
+      | otherwise = id
 
 -- | Apply a function to the current (topmost) frame.
 onFrame :: (Frame -> Frame) -> VM -> VM

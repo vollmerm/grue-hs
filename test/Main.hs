@@ -865,14 +865,17 @@ runProgVMVersion version code = run (bootProgVersion version [(64, code)])
 
 -- | The flattened story image for a set of code segments.
 progImage :: Word8 -> [(Int, [Word8])] -> BS.ByteString
-progImage version segments =
-  BS.pack [peekByte mem i | i <- [0 .. memorySize mem - 1]]
+progImage version segments = storyBytes mem
   where
     mem0 =
       mkStoryVersion version [(0x06, 64), (0x08, 0x100), (0x0c, 0x130)] (replicate 448 0)
     place (addr, bytes) m =
       foldr (\(i, b) -> pokeByte i b) m (zip [addr ..] bytes)
     mem = foldr place mem0 segments
+
+-- | The flattened image of a story's current memory.
+storyBytes :: Memory -> BS.ByteString
+storyBytes mem = BS.pack [peekByte mem i | i <- [0 .. memorySize mem - 1]]
 
 -- | Run a program consisting of a single code segment at address 64.
 runProg :: [Word8] -> (T.Text, Stop)
@@ -1022,6 +1025,14 @@ interpTests =
         let (_, _, vm) = runProgVM [0xba]
         assertBool "Flags 1 bit 5 clear" $
           testBit (peekByte (vmMemory vm) 0x01) 5
+    , testCase "version 5 boot measures the screen in character units" $ do
+        let (_, _, vm) = runProgVMVersion 5 [0xba]
+            mem = vmMemory vm
+        (peekWord mem 0x22, peekWord mem 0x24) @?= (80, 25)
+        (peekByte mem 0x26, peekByte mem 0x27) @?= (1, 1)
+    , testCase "version 5 boot refuses the unsupported Flags 2 requests" $ do
+        let vm = boot (storyBytes (mkStoryVersion 5 [(0x10, 0xffff)] []))
+        peekWord (vmMemory vm) 0x10 @?= 0xfe47
     , testCase "upper window text overlays and stays out of output" $ do
         -- Split off two rows, print "hi" up top, "hi" below, then
         -- reselect the upper window (cursor back to the top left) and
