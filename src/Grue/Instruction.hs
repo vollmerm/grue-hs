@@ -127,6 +127,7 @@ data Op
   | -- EXT
     LogShift
   | ArtShift
+  | SetFont
   deriving (Eq, Show)
 
 -- | A decoded operand.  Variable operands are resolved to values at
@@ -280,6 +281,7 @@ lookupOp v CountExt n = case n of
   1 | v >= 5 -> Just Restore
   2 | v >= 5 -> Just LogShift
   3 | v >= 5 -> Just ArtShift
+  4 | v >= 5 -> Just SetFont
   _ -> Nothing
 
 -- | Whether an operation is followed by a store variable byte.
@@ -314,6 +316,7 @@ storesResult v op =
            , ScanTable
            , LogShift
            , ArtShift
+           , SetFont
            ]
     || (v >= 5 && op `elem` [Sread, Save, Restore])
 

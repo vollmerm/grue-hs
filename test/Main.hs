@@ -780,6 +780,11 @@ instructionV5Cases =
                 Nothing
             , 72
             )
+  , testCase "extended form decodes set_font" $
+      decodeAtVersion 5 [0xbe, 0x04, 0x7f, 0x04, 0x00]
+        @?= ( Instruction SetFont [SmallConst 4] (Just 0) Nothing Nothing
+            , 69
+            )
   , testCase "extended form decodes art_shift" $
       decodeAtVersion 5 [0xbe, 0x03, 0x5f, 0x10, 0x02, 0x07]
         @?= ( Instruction
@@ -979,6 +984,11 @@ interpTests =
     , testCase "art_shift preserves the sign bit" $
         runProgVersion 5 [0xbe, 0x03, 0x0f, 0xff, 0xff, 0xff, 0xfc, 0x10, 0xe6, 0xbf, 0x10, 0xba]
           @?= ("-1", Halted)
+    , testCase "set_font reports the previous font, or 0 if unavailable" $ do
+        -- Select fixed pitch, ask for the graphics font, then query.
+        let setFont n = [0xbe, 0x04, 0x7f, n, 0x00, 0xe6, 0xbf, 0x00]
+        runProgVersion 5 (concat [setFont 4, setFont 3, setFont 0, [0xba]])
+          @?= ("104", Halted)
     , testCase "version 5 save stores 0 or 1 at the save site" $ do
         let prog = [0xb5, 0x10, 0xe6, 0xbf, 0x10, 0xba]
             saveRequest = case run (bootProgVersion 5 [(64, prog)]) of

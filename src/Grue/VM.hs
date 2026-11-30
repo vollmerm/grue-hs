@@ -43,6 +43,7 @@ module Grue.VM
   , eraseWindow
   , eraseLine
   , setTextStyle
+  , selectFont
   , setBufferMode
 
     -- * Sound
@@ -143,6 +144,9 @@ data VM = VM
   , vmTextStyle :: Int
   -- ^ The active text style, a bitmask of reverse video (1), bold (2),
   -- italic (4) and fixed pitch (8), as set by @set_text_style@.
+  , vmFont :: Int
+  -- ^ The font chosen by @set_font@: 1 for the normal font, 4 for
+  -- fixed pitch.
   , vmBufferMode :: Bool
   -- ^ Whether lower-window output is buffered for word-wrapping
   -- (@buffer_mode@); on by default.
@@ -180,6 +184,7 @@ bootWithSeed seed story =
     , vmWindow = 0
     , vmUpper = UpperWindow 0 (0, 0) Seq.empty
     , vmTextStyle = 0
+    , vmFont = 1
     , vmBufferMode = True
     , vmBeeps = 0
     , vmTables = []
@@ -412,6 +417,16 @@ eraseLine vm
 setTextStyle :: Int -> VM -> VM
 setTextStyle 0 vm = vm {vmTextStyle = 0}
 setTextStyle s vm = vm {vmTextStyle = vmTextStyle vm .|. s}
+
+-- | Select a font, returning the previous one, or 0 when the font is
+-- unavailable and nothing changes.  Only the normal font (1) and the
+-- fixed-pitch font (4) are provided; font 0 reports the current font
+-- without changing it.
+selectFont :: Int -> VM -> (Int, VM)
+selectFont 0 vm = (vmFont vm, vm)
+selectFont font vm
+  | font `elem` [1, 4] = (vmFont vm, vm {vmFont = font})
+  | otherwise = (0, vm)
 
 -- | Turn word-wrap buffering of the lower window on or off.
 setBufferMode :: Bool -> VM -> VM

@@ -437,6 +437,9 @@ exec storeAt (Instruction op operands st br text) = case op of
       )
   SetTextStyle -> continue (val1 >>= modify . setTextStyle . fromIntegral)
   SetColour -> continue (void (values operands))
+  SetFont -> continue $ do
+    font <- val1
+    state (selectFont (fromIntegral font)) >>= storeTo st . fromIntegral
   Tokenise -> continue $ do
     vals <- values operands
     case vals of
