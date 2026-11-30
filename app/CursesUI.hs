@@ -42,11 +42,15 @@ play seed story =
 
 loop :: ScriptFile -> Scrollback -> VM -> IO ()
 loop script buf vm0 = do
-  let (out, stop, vm1) = run vm0
+  let (raw, stop, vm1) = run vm0
       (scriptText, vm2) = takeTranscript vm1
       (beeps, vm) = takeBeeps vm2
+      -- Text before the last page break was cleared from the screen.
+      (shown, out) = case T.breakOnEnd (T.singleton pageBreak) raw of
+        ("", whole) -> (buf, whole)
+        (_, afterBreak) -> ([""], afterBreak)
   replicateM_ beeps Curses.beep
-  paged <- addOutput vm buf out
+  paged <- addOutput vm shown out
   (script', buf') <- flushScript vm script paged scriptText
   case stop of
     Halted -> do

@@ -27,6 +27,7 @@ module Grue.VM
     -- * Output
   , emit
   , takeOutput
+  , pageBreak
 
     -- * The transcript (output stream 2)
   , transcriptOn
@@ -336,6 +337,12 @@ globalAddr vm n = globalsAddr (vmHeader vm) + 2 * (fromIntegral n - 16)
 emit :: Text -> VM -> VM
 emit t vm = vm {vmOutput = t : vmOutput vm}
 
+-- | The character marking, in output text, the point where the lower
+-- window was cleared.  A screen-based frontend discards the story text
+-- shown before it; a plain text stream may simply drop the marker.
+pageBreak :: Char
+pageBreak = '\f'
+
 -- | Remove and return all buffered output, oldest first.
 takeOutput :: VM -> (Text, VM)
 takeOutput vm = (T.concat (reverse (vmOutput vm)), vm {vmOutput = []})
@@ -426,17 +433,19 @@ cursorPosition vm = (row + 1, col + 1)
   where
     (row, col) = upperCursor (vmUpper vm)
 
--- | Clear a window, or collapse the split for the whole-screen forms.
--- Clearing the lower window (0) is left to the frontend; window 1 and
--- the whole-screen form (-2) blank the upper window, while -1 also
--- collapses the split.
+-- | Clear a window, or the whole screen.  Window 1 blanks the upper
+-- window and window 0 clears the lower one, which is signalled to the
+-- frontend with a 'pageBreak' in the output.  The whole-screen form -2
+-- clears both, and -1 also collapses the split.
 eraseWindow :: Int -> VM -> VM
 eraseWindow w vm = case w of
+  0 -> clearLower vm
   1 -> blankUpper vm
-  (-2) -> blankUpper vm
-  (-1) -> selectWindow 0 (splitUpper 0 vm)
+  (-2) -> clearLower (blankUpper vm)
+  (-1) -> clearLower (selectWindow 0 (splitUpper 0 vm))
   _ -> vm
   where
+    clearLower = emit (T.singleton pageBreak)
     blankUpper v =
       let h = upperHeight (vmUpper v)
        in v {vmUpper = UpperWindow h (0, 0) (Seq.replicate h Seq.empty)}

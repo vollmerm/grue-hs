@@ -28,7 +28,10 @@ play seed story = do
   loop 0 NotAsked emptyUpper (bootWithSeed seed story)
   where
     loop col script prevUpper vm = do
-      let (out, stop, vm') = run vm
+      let (raw, stop, vm') = run vm
+          -- A plain stream cannot clear the screen, so page breaks are
+          -- dropped.
+          out = T.filter (/= pageBreak) raw
           nextUpper = upperSnapshot vm'
           prefix = renderUpperPrefix col prevUpper nextUpper out vm'
       TIO.putStr prefix

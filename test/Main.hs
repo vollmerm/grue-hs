@@ -1025,6 +1025,15 @@ interpTests =
                 ]
             (_, _, vm) = runProgVMVersion 4 prog
         upperSpans (vmUpper vm) @?= [[(1, "hi"), (0, "X")]]
+    , testCase "erasing the lower window marks a page break in the output" $ do
+        let prog =
+              concat
+                [ [0xb2, 0xb5, 0xc5] -- print "hi"
+                , [0xed, 0x7f, 0] -- erase_window 0
+                , [0xb2, 0x93, 0xa5] -- print "X"
+                , [0xba]
+                ]
+        runProgVersion 4 prog @?= ("hi\fX", Halted)
     , testCase "the upper window never scrolls" $ do
         -- In a one-row window, "a" lands on the row and the text
         -- after the new-line falls off the bottom.
@@ -1362,7 +1371,8 @@ playScript :: VM -> T.Text -> T.Text
 playScript = go True T.empty
   where
     go atLineStart acc vm input =
-      let (out, stop, vm') = run vm
+      let (raw, stop, vm') = run vm
+          out = T.filter (/= pageBreak) raw
           acc' = acc <> out
           atLineStart' = if T.null out then atLineStart else T.last out == '\n'
        in case stop of
