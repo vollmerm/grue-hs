@@ -616,33 +616,47 @@ exec storeAt (Instruction op operands st br text) = case op of
     wordBytes w =
       [fromIntegral (w `shiftR` 8), fromIntegral w]
 
+    -- A positive size copies as if through a temporary buffer, so
+    -- overlapping tables come out intact; a negative size copies
+    -- forwards a byte at a time, so a table copied one byte onto itself
+    -- fills with its first byte.
     copyTableBytes first second size mem
       | second == 0 =
-          foldr (\addr -> pokeByte addr 0) mem [first .. first + abs size - 1]
+          foldr (\addr -> pokeByte addr 0) mem [first .. first + count - 1]
+      | size < 0 =
+          foldl (\m i -> pokeByte (second + i) (peekByte m (first + i)) m) mem offsets
       | otherwise =
           foldl
-            (\m (off, b) -> pokeByte (second + off) b m)
+            (\m i -> pokeByte (second + i) (peekByte mem (first + i)) m)
             mem
-            writes
+            offsets
       where
         count = abs size
-        bytes = [peekByte mem (first + i) | i <- [0 .. count - 1]]
-        writes
-          | size >= 0 && second > first && second < first + count =
-              reverse (zip [0 .. count - 1] bytes)
-          | otherwise = zip [0 .. count - 1] bytes
+        offsets = [0 .. count - 1]
 
     printTableFrom table width height skip = do
       vm <- get
       let mem = vmMemory vm
+          -- A zero byte is a blank cell of the rectangle.
+          cell 0 = Just ' '
+          cell code = zsciiToCharInStory mem (vmHeader vm) (fromIntegral code)
           rowText row =
             T.pack $
               mapMaybe
-                (zsciiToCharInStory mem (vmHeader vm) . fromIntegral . peekByte mem)
+                (cell . peekByte mem)
                 [table + row * (width + skip) + col | col <- [0 .. width - 1]]
-          rendered =
-            T.intercalate "\n" [rowText row | row <- [0 .. height - 1]]
-      output rendered
+          rows = [rowText row | row <- [0 .. height - 1]]
+          (cursorRow, cursorCol) = cursorPosition vm
+      -- In the upper window each row starts below the previous one at
+      -- the original cursor column; elsewhere rows are separated by
+      -- new-lines.
+      if vmWindow vm == 1 && null (vmTables vm)
+        then
+          sequence_
+            [ modify (setCursor (cursorRow + i) cursorCol) >> output t
+            | (i, t) <- zip [0 ..] rows
+            ]
+        else output (T.intercalate "\n" rows)
 
     tokenizeBuffer tbuf pbuf dictAddr flag = do
       vm <- get

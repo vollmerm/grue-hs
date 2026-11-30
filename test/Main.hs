@@ -1225,6 +1225,27 @@ interpTests =
             mem = vmMemory vm
         stop @?= Halted
         [peekByte mem (0x180 + i) | i <- [0 .. 5]] @?= [1, 2, 1, 2, 3, 4]
+    , testCase "copy_table with a negative size copies forwards" $ do
+        -- Copying a table one byte onto itself fills it with its first
+        -- byte.
+        let prog = [0xfd, 0x03, 0x01, 0x80, 0x01, 0x81, 0xff, 0xfc, 0xba]
+            vm0 = bootProgVersion 5 [(64, prog), (0x180, [1, 2, 3, 4, 5])]
+            (_, stop, vm) = run vm0
+            mem = vmMemory vm
+        stop @?= Halted
+        [peekByte mem (0x180 + i) | i <- [0 .. 4]] @?= [1, 1, 1, 1, 1]
+    , testCase "print_table in the upper window starts each row at the cursor column" $ do
+        let prog =
+              concat
+                [ [0xea, 0x7f, 3] -- split_window 3
+                , [0xeb, 0x7f, 1] -- set_window 1
+                , [0xef, 0x5f, 2, 3] -- set_cursor 2 3
+                , [0xfe, 0x15, 0x01, 0x80, 3, 2, 0, 0xba] -- print_table 0x180 3 2; quit
+                ]
+            vm0 = bootProgVersion 5 [(64, prog), (0x180, [97, 0, 99, 100, 49, 50])]
+            (_, stop, vm) = run vm0
+        stop @?= Halted
+        toList (upperLines (vmUpper vm)) @?= ["", "  a c", "  d12"]
     , testCase "print_table prints a text rectangle" $
         let prog = [0xfe, 0x15, 0x01, 0x80, 3, 2, 0, 0xba]
             (out, stop, _) = run (bootProgVersion 5 [(64, prog), (0x180, map (fromIntegral . fromEnum) "abcd12")])
